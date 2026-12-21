@@ -1,0 +1,181 @@
+### 代码片段智能管理平台 —— 接口测试样例
+### 用法：VS Code 的 REST Client 插件 / IntelliJ IDEA 的 HTTP Client 直接点「Send Request」
+### 先执行「登录」，把返回的 token 填到 @token
+
+@host = http://localhost:8080
+@token = 在这里粘贴登录返回的 token
+
+### 0. 健康检查
+GET {{host}}/api/ping
+
+### 1. 登录（默认管理员 admin / admin123）
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+### 2. 注册
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "mjl",
+  "password": "123456",
+  "email": "mjl@example.com",
+  "displayName": "穆建灵"
+}
+
+### 3. 当前用户
+GET {{host}}/api/auth/me
+Authorization: Bearer {{token}}
+
+### 4. 新建片段
+POST {{host}}/api/snippets
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "中文标点替换工具",
+  "language": "python",
+  "code": "def to_en_punct(text: str) -> str:\n    table = str.maketrans('，。；：！？', ',.;:!?')\n    return text.translate(table)\n",
+  "description": "把一段文本里的中文标点成对替换成英文标点",
+  "env": "Python 3.10+",
+  "dependencies": "[]",
+  "extra": "{\"适用条件\":\"纯文本处理\"}",
+  "visibility": "public",
+  "teamId": null,
+  "tags": ["字符串处理", "文本清洗"],
+  "force": false
+}
+
+### 5. 新建含疑似密钥的片段（预期 409 拦截）
+POST {{host}}/api/snippets
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "带密钥的代码",
+  "language": "java",
+  "code": "String password = \"abc12345678\";",
+  "tags": ["测试"]
+}
+
+### 6. 列表（带筛选）
+GET {{host}}/api/snippets?page=1&size=10&keyword=标点&scope=all
+Authorization: Bearer {{token}}
+
+### 7. 详情（把 1 换成实际 id）
+GET {{host}}/api/snippets/1
+Authorization: Bearer {{token}}
+
+### 8. 修改
+PUT {{host}}/api/snippets/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "中文标点替换工具（更新）",
+  "language": "python",
+  "code": "def to_en_punct(text: str) -> str:\n    return text.translate(str.maketrans('，。；：！？', ',.;:!?'))\n",
+  "description": "把中文标点替换为英文标点",
+  "env": "Python 3.10+",
+  "visibility": "public",
+  "tags": ["字符串处理"]
+}
+
+### 9. 版本列表
+GET {{host}}/api/snippets/1/versions
+Authorization: Bearer {{token}}
+
+### 10. 回滚到 v1
+POST {{host}}/api/snippets/1/versions/1/rollback
+Authorization: Bearer {{token}}
+
+### 11. 一键复用
+POST {{host}}/api/snippets/1/copy
+Authorization: Bearer {{token}}
+
+### 12. 标记已验证（需要 leader/admin）
+POST {{host}}/api/snippets/1/verify
+Authorization: Bearer {{token}}
+
+### 13. 置顶
+POST {{host}}/api/snippets/1/pin
+Authorization: Bearer {{token}}
+
+### 14. 导出 Markdown
+GET {{host}}/api/snippets/1/export?format=md
+Authorization: Bearer {{token}}
+
+### 15. 关键词检索
+GET {{host}}/api/search?q=标点&mode=keyword&topK=5
+Authorization: Bearer {{token}}
+
+### 16. 语义检索（自然语言）
+GET {{host}}/api/search?q=把文本里的中文标点换成英文&mode=semantic&topK=5
+Authorization: Bearer {{token}}
+
+### 17. 混合检索
+GET {{host}}/api/search?q=中文标点替换&mode=hybrid&topK=5
+Authorization: Bearer {{token}}
+
+### 18. AI 预览标注
+POST {{host}}/api/ai/annotate
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "def to_en_punct(text: str) -> str:\n    table = str.maketrans('，。；：！？', ',.;:!?')\n    return text.translate(table)\n",
+  "language": "python"
+}
+
+### 19. AI 解释
+POST {{host}}/api/ai/explain
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "snippetId": 1
+}
+
+### 20. AI 优化建议
+POST {{host}}/api/ai/optimize
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "snippetId": 1
+}
+
+### 21. AI 状态
+GET {{host}}/api/ai/status
+Authorization: Bearer {{token}}
+
+### 22. 评论
+POST {{host}}/api/snippets/1/comments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "content": "已用于文本清洗脚本，稳。"
+}
+
+### 23. 评论列表
+GET {{host}}/api/snippets/1/comments
+Authorization: Bearer {{token}}
+
+### 24. 创建团队
+POST {{host}}/api/teams
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "算法组"
+}
+
+### 25. 我的团队
+GET {{host}}/api/teams/mine
+Authorization: Bearer {{token}}

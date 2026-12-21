@@ -1,0 +1,29 @@
+# Java / Maven
+backend/target/
+*.class
+*.jar
+*.log
+
+# 本地验证产物
+backend/out-pure/
+backend/out-all/
+backend/sources.txt
+backend/compile.log
+backend/checks*.json
+
+# 环境与密钥
+.env
+deploy/.env
+*.local
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# 系统
+.DS_Store
+Thumbs.db

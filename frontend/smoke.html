@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>CSP 接口自测页</title>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; color: #223; }
+  h1 { font-size: 22px; }
+  fieldset { border: 1px solid #cbd5e1; border-radius: 8px; margin: 14px 0; padding: 12px 16px; }
+  legend { color: #1f4e79; font-weight: bold; }
+  input, textarea, button { font: inherit; padding: 6px 8px; margin: 4px 4px 4px 0; }
+  textarea { width: 100%; box-sizing: border-box; }
+  button { background: #2e75b6; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #1f4e79; }
+  pre { background: #f3f6fa; padding: 10px; border-radius: 6px; overflow: auto; max-height: 320px; white-space: pre-wrap; }
+  .hint { color: #666; font-size: 13px; }
+  .ok { color: #15803d; }
+  .err { color: #b91c1c; }
+</style>
+</head>
+<body>
+
+<h1>代码片段智能管理平台 · 接口自测页</h1>
+<p class="hint">打开方式：直接双击本文件（后端已开 CORS），或 <code>http://localhost/smoke.html</code>（Nginx 同源）。
+后端地址默认 <code>http://localhost:8080</code>，可修改。</p>
+
+<fieldset>
+  <legend>0. 后端地址</legend>
+  <input id="base" style="width: 260px" value="http://localhost:8080"> <button onclick="ping()">检查 /api/ping</button>
+  <span id="pingMsg" class="hint"></span>
+</fieldset>
+
+<fieldset>
+  <legend>1. 登录</legend>
+  <input id="username" value="admin" placeholder="用户名">
+  <input id="password" type="password" value="admin123" placeholder="密码">
+  <button onclick="login()">登录</button>
+  <span id="loginMsg" class="hint"></span>
+</fieldset>
+
+<fieldset>
+  <legend>2. 新建片段</legend>
+  <input id="title" style="width: 220px" value="中文标点替换工具">
+  <input id="language" style="width: 100px" value="python">
+  <input id="tags" style="width: 240px" value="字符串处理,文本清洗" placeholder="标签，逗号分隔">
+  <textarea id="code" rows="5">def to_en_punct(text: str) -> str:
+    table = str.maketrans('，。；：！？', ',.;:!?')
+    return text.translate(table)</textarea>
+  <button onclick="createSnippet()">新建</button>
+  <button onclick="annotate()">AI 预览标注</button>
+  <span id="createMsg" class="hint"></span>
+</fieldset>
+
+<fieldset>
+  <legend>3. 检索</legend>
+  <input id="q" style="width: 360px" value="把文本里的中文标点换成英文">
+  <select id="mode">
+    <option value="hybrid">hybrid（混合）</option>
+    <option value="semantic">semantic（语义）</option>
+    <option value="keyword">keyword（关键词）</option>
+  </select>
+  <button onclick="search()">搜索</button>
+</fieldset>
+
+<fieldset>
+  <legend>结果</legend>
+  <pre id="out">等待操作……</pre>
+</fieldset>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const base = () => $("base").value.replace(/\/$/, "");
+let token = localStorage.getItem("smoke_token") || "";
+
+function show(label, data, isErr) {
+  $("out").className = isErr ? "err" : "ok";
+  $("out").textContent = label + "\n" + (typeof data === "string" ? data : JSON.stringify(data, null, 2));
+}
+
+async function call(path, options = {}) {
+  const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const res = await fetch(base() + path, Object.assign({}, options, { headers }));
+  const text = await res.text();
+  let json;
+  try { json = JSON.parse(text); } catch (e) { json = text; }
+  return { status: res.status, json };
+}
+
+async function ping() {
+  try {
+    const r = await call("/api/ping");
+    $("pingMsg").textContent = r.status === 200 ? "连接成功" : "HTTP " + r.status;
+    $("pingMsg").className = r.status === 200 ? "hint ok" : "hint err";
+    show("GET /api/ping", r.json, r.status !== 200);
+  } catch (e) { show("连接失败（后端没启动？）", String(e), true); }
+}
+
+async function login() {
+  const r = await call("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username: $("username").value, password: $("password").value })
+  });
+  if (r.status === 200 && r.json.code === 0) {
+    token = r.json.data.token;
+    localStorage.setItem("smoke_token", token);
+    $("loginMsg").textContent = "登录成功：" + r.json.data.user.username + "（" + r.json.data.user.role + "）";
+    $("loginMsg").className = "hint ok";
+  } else {
+    $("loginMsg").textContent = "登录失败：" + (r.json.msg || r.status);
+    $("loginMsg").className = "hint err";
+  }
+  show("POST /api/auth/login", r.json, r.status !== 200);
+}
+
+async function createSnippet() {
+  const body = {
+    title: $("title").value,
+    language: $("language").value,
+    code: $("code").value,
+    description: "",
+    visibility: "public",
+    tags: $("tags").value.split(",").map(s => s.trim()).filter(Boolean),
+    force: false
+  };
+  const r = await call("/api/snippets", { method: "POST", body: JSON.stringify(body) });
+  if (r.json && r.json.code === 409) {
+    const ok = confirm(r.json.msg + "\n\n仍要保存吗？（会带 force=true 重新提交）");
+    if (ok) {
+      body.force = true;
+      const r2 = await call("/api/snippets", { method: "POST", body: JSON.stringify(body) });
+      $("createMsg").textContent = r2.json.code === 0 ? "已保存 id=" + r2.json.data.id : r2.json.msg;
+      show("POST /api/snippets（force=true）", r2.json, r2.json.code !== 0);
+      return;
+    }
+  }
+  $("createMsg").textContent = r.json.code === 0 ? "已保存 id=" + r.json.data.id : r.json.msg;
+  show("POST /api/snippets", r.json, r.json.code !== 0);
+}
+
+async function annotate() {
+  const r = await call("/api/ai/annotate", {
+    method: "POST",
+    body: JSON.stringify({ code: $("code").value, language: $("language").value })
+  });
+  $("createMsg").textContent = r.json.code === 0
+    ? "标注来源：" + r.json.data.source + "（" + r.json.data.summary + "）"
+    : r.json.msg;
+  show("POST /api/ai/annotate", r.json, r.json.code !== 0);
+}
+
+async function search() {
+  const q = encodeURIComponent($("q").value);
+  const mode = $("mode").value;
+  const r = await call("/api/search?q=" + q + "&mode=" + mode + "&topK=5");
+  show("GET /api/search?q=" + $("q").value + "&mode=" + mode, r.json, r.status !== 200);
+}
+</script>
+</body>
+</html>

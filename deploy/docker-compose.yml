@@ -1,0 +1,57 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: csp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: csp
+      TZ: Asia/Shanghai
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ../backend/src/main/resources/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ../backend
+    container_name: csp-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/csp?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      CSP_JWT_SECRET: ${CSP_JWT_SECRET:-change-me-please-use-a-long-random-secret-2026}
+      CSP_LLM_MODE: ${CSP_LLM_MODE:-v2}
+      ERNIE_API_KEY: ${ERNIE_API_KEY:-}
+      ERNIE_SECRET_KEY: ${ERNIE_SECRET_KEY:-}
+      CSP_LLM_MODEL: ${CSP_LLM_MODEL:-ernie-3.5-8k}
+      CSP_LLM_TIMEOUT: ${CSP_LLM_TIMEOUT:-20}
+      CSP_AI_RATE_PER_MIN: ${CSP_AI_RATE_PER_MIN:-20}
+    ports:
+      - "8080:8080"
+
+  web:
+    image: nginx:1.25-alpine
+    container_name: csp-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../frontend:/usr/share/nginx/html:ro
+
+volumes:
+  mysql_data:
