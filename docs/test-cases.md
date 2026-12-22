@@ -78,3 +78,22 @@ ab -n 2000 -c 50 -H "Authorization: Bearer <token>" "http://localhost:8080/api/s
 - 不通过时把 `docker compose logs backend` 的相关报错贴到缺陷表。
 - AI 相关用例（TC-11 ~ TC-15）依赖 `ERNIE_API_KEY` 是否配置，若为 `none` 模式请按 TC-13 的预期判断。
 - 用例 20 的“用户 B”需要另注册一个账号；角色用 admin 的 `/api/admin/users/{id}/role` 调整。
+
+## 六、执行记录（自动脚本）
+
+| 日期 | 环境 | 脚本 | 结果 |
+|---|---|---|---|
+| 2026-12-23 | Windows 11 + Docker Desktop + WSL2，`docker compose up -d`（mysql:8.0、nginx:1.25-alpine、deploy-backend），访问 `http://127.0.0.1` | `docs/api-test.ps1` | **25 / 25 PASS** |
+
+脚本覆盖：登录（admin）、未登录 401、新建片段、缺标题 400、密钥拦截 409 与 force 保存、编辑生成新版本、回滚 v1、
+关键词/语义/混合检索、AI 预览标注、保存后**异步** AI 标注（等待 status=active 且 description 被补全，最多轮询 30 秒）、
+AI 解释、AI 优化建议、评论、标记已验证、一键复用（refCount+1）、置顶、私有片段对他人 404、
+团队邀请码加入 + team 片段可见、导出 Markdown/JSON、标签列表。
+
+另外单独验证了“AI 不可用降级”（另起后端容器 `CSP_LLM_MODE=none`）：
+`/api/ai/annotate` 返回 `source=rule`、`summary=代码片段（约 2 行，AI 标注暂不可用）`；
+`/api/ai/explain` 返回 `degraded=true`、`model=none`，HTTP 仍为 200。
+
+> 执行过程中发现并修复了两个问题（已记入报告 16.6 / README 第 8 节）：
+> 1. Docker 首次启动时 MySQL 还在导入 `init.sql`，后端建管理员失败 → 初始化加 90 秒重试（`52868c4`）。
+> 2. AI 标注命中缓存（`source=cache`）时未回填 description/language/tags → 改为 `!rule` 即视为有效标注（`608ac25`）。
