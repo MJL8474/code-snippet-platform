@@ -1,6 +1,8 @@
 # ---- 构建阶段 ----
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /app
+# 用阿里云镜像，容器内下载依赖更快
+COPY docker/settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 RUN mvn -q -B dependency:go-offline
 COPY src ./src

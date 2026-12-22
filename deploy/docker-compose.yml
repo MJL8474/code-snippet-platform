@@ -8,8 +8,8 @@ services:
       MYSQL_DATABASE: csp
       TZ: Asia/Shanghai
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
-    ports:
-      - "3306:3306"
+    # 本机 3306 已被本地 MySQL80 占用；容器里的 MySQL 只在 compose 内部网络可达即可，
+    # 后端通过 host=mysql 连接，因此这里不向宿主机暴露端口。要用客户端连容器库可临时加 "3307:3306"。
     volumes:
       - mysql_data:/var/lib/mysql
       - ../backend/src/main/resources/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
