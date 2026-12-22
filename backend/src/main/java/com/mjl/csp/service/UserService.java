@@ -26,23 +26,37 @@ public class UserService {
         this.jdbc = jdbc;
     }
 
-    /** 首次启动自动创建管理员 admin / admin123（也可由注册后手动改库把 role 改成 admin）。 */
+    /**
+     * 首次启动自动创建管理员 admin / admin123（也可由注册后手动改库把 role 改成 admin）。
+     * 注意：Docker 首次启动时 MySQL 容器可能还在导入 init.sql，健康检查通过不代表表已建完，
+     * 所以这里带重试，最多等约 90 秒再做初始化。
+     */
     @PostConstruct
     void bootstrapAdmin() {
         if (!bootstrap) {
             return;
         }
-        try {
-            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE username = 'admin'", Integer.class);
-            if (n != null && n > 0) {
+        for (int attempt = 1; attempt <= 30; attempt++) {
+            try {
+                Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE username = 'admin'", Integer.class);
+                if (n != null && n > 0) {
+                    return;
+                }
+                jdbc.update("INSERT INTO users (username, email, password_hash, display_name, role) VALUES (?,?,?,?,?)",
+                        "admin", "admin@local", encoder.encode("admin123"), "管理员", "admin");
+                System.out.println("[CSP] 已创建默认管理员：admin / admin123（请尽快修改密码）");
                 return;
+            } catch (Exception e) {
+                System.out.println("[CSP] 管理员初始化第 " + attempt + " 次失败（数据库可能还在导入）：" + e.getMessage());
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
-            jdbc.update("INSERT INTO users (username, email, password_hash, display_name, role) VALUES (?,?,?,?,?)",
-                    "admin", "admin@local", encoder.encode("admin123"), "管理员", "admin");
-            System.out.println("[CSP] 已创建默认管理员：admin / admin123（请尽快修改密码）");
-        } catch (Exception e) {
-            System.out.println("[CSP] 跳过管理员初始化：" + e.getMessage());
         }
+        System.out.println("[CSP] 管理员初始化放弃：数据库长时间不可用，请手动检查 MySQL");
     }
 
     public Map<String, Object> register(String username, String password, String email, String displayName) {
