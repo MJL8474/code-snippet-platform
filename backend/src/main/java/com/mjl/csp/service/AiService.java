@@ -106,7 +106,8 @@ public class AiService {
             }
             String desc = str(rows.get(0).get("description"));
             String lang = str(rows.get(0).get("language"));
-            if ("llm".equals(ann.source())) {
+            // 命中缓存的 AI 结果（source=cache）同样是有效标注，只有规则兜底（rule）不能当真实标注
+            if (!"rule".equals(ann.source())) {
                 if (desc.isBlank()) {
                     jdbc.update("UPDATE snippets SET description = ? WHERE id = ?", ann.summary(), snippetId);
                 }
