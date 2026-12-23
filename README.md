@@ -340,7 +340,8 @@ docker compose up -d --build   # 或直接 docker compose restart web
 
 浏览器打开 `http://localhost/`。前端连真实后端时在后端 `WebConfig` 已放开 CORS；跨网访问需把前端设置里的 baseUrl 改成后端实际地址。
 
-> 说明：当前 `frontend/` 根目录还是占位 index.html（前端同学的构建在另一台机器做），把 `dist/` 复制过来并重新部署后即为正式页面。
+> 说明：2026-12-23 已在本机构建并上线（commit `f70e93c`）：`frontend/` 根目录现在是 SnippetVault 的 dist 产物（index.html、assets/、icon、manifest、sw.js），Nginx 直接托管；`smoke.html` 仍在。
+> **当前前端默认 Mock 模式**（登录也是本地假 token），「真实后端模式」还需要适配 5 处接口（登录 /api/auth/login、列表参数 size、响应 items→list、收藏接口、/security/scan），详见报告 16.4/后续待办。
 
 ### 9.3 源码说明（写报告/答辩可参考）
 
@@ -356,7 +357,8 @@ docker compose up -d --build   # 或直接 docker compose restart web
 ## 10. 待办（第 16—17 周）
 
 - [x] 朱健康：前端 SnippetVault 已实现并入库（`frontend/app/`），三张页面截图已用于报告 16.4
-- [ ] 全员：在装有 Node 的机器上 `npm install && npm run build`，把 `dist/` 复制到 `frontend/` 并重新部署（当前是占位页）
+- [x] 全员：本机装 Node 26、`npm install && npm run build`，`dist/` 已复制到 `frontend/` 并由 Nginx 上线（`f70e93c`）
+- [ ] 前端真实后端适配：登录 token、列表参数 `size`、响应 `items→list`、收藏/置顶接口、密钥扫描接口（5 处）
 - [x] 武轩宇：`docs/api-test.ps1` 25 项接口测试全 PASS（2026-12-23，容器环境）；性能测试与 Top-5 命中率评测待补
 - [ ] 邓钧友：核对 `init.sql` 与 ER 图；录演示视频
 - [x] 穆建灵：本机 Docker 全栈部署跑通（含 WSL2、镜像加速、两处竞态修复）
