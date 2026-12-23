@@ -17,7 +17,7 @@
 | 部署 | ✅ 已实现 | `deploy/docker-compose.yml` + `deploy/nginx.conf` + `backend/Dockerfile` |
 | 大模型 | ✅ 已实现 | 文心一言（千帆）v2 / classic 双模式；未配置时自动降级为规则式 |
 | 语义检索 | ⚠️ 简化实现 | 用本地 n-gram 向量 + 余弦相似度（MySQL 存取），**未接 Elasticsearch**，见第 7 节 |
-| 前端 | ⏳ 待朱健康实现 | 接口见 `docs/API.md`；`frontend/smoke.html` 是一个可用的接口自测页 |
+| 前端 | ✅ 已实现（源码在 `frontend/app/`） | SnippetVault：React 19 + TypeScript + Vite + Tailwind + shadcn/ui，含列表防抖、代码高亮、AI 面板、密钥扫描；支持 Mock/真实后端切换；构建后放进 `frontend/` 即由 Nginx 托管 |
 | 测试 | ⏳ 待武轩宇执行 | 用例见 `docs/test-cases.md` |
 
 ---
@@ -134,13 +134,15 @@ csp/
 │   ├── docker-compose.yml
 │   ├── nginx.conf
 │   └── .env.example
-├── frontend/                       前端（朱健康）放静态文件即可
-│   ├── index.html                  占位首页（正式 Vue 页面做好后替换）
+├── frontend/                       前端（朱健康）
+│   ├── app/                        前端工程源码：SnippetVault（React 19 + TS + Vite + Tailwind + shadcn/ui）
+│   ├── index.html                  占位首页（正式构建产物复制到这里后替换）
 │   └── smoke.html                  接口自测页（现在就能用）
 └── docs/
     ├── API.md                      接口文档（前端对接用）
     ├── api-samples.http            REST Client / IDEA 请求样例
     ├── api-test.ps1                接口冒烟测试脚本（25 项，PowerShell）
+    ├── screenshots/                报告 16.4 用的三张页面截图
     └── test-cases.md               功能测试用例（对应 R-01 ~ R-13）
 ```
 
@@ -305,9 +307,56 @@ docker compose logs -f backend
 
 ---
 
-## 9. 待办（第 16—17 周）
+## 9. 前端工程（SnippetVault，`frontend/app/`）
 
-- [ ] 朱健康：按 `docs/API.md` 做页面（登录、片段库、详情、新建/编辑、语义检索、团队、管理后台），静态文件放 `frontend/`
+技术栈：React 19 + TypeScript 5.9 + Vite 7.2 + Tailwind CSS 3.4 + shadcn/ui（Radix UI）；
+React Router 7（HashRouter，`base: './'`，可放任意子路径）；Zustand 5 状态管理；Axios；highlight.js 11；PWA 清单 + service worker。
+
+页面：`/` 片段库（搜索防抖 300ms、hybrid/semantic/keyword、语言/标签/排序筛选、分栏/卡片视图、分页 6 条/页）、
+`/snippets/new` 新建、`/snippets/:id` 详情（代码高亮 + 元数据 + 相关片段 + AI 面板）、`/snippets/:id/edit` 编辑。
+默认 **Mock 模式**（示例数据 + localStorage），可在账号菜单/左下角接口状态切到真实后端 `http://localhost:8080`。
+
+### 9.1 本地运行（需要 Node.js 18+ / npm）
+
+```bash
+cd frontend/app
+npm install
+npm run dev        # 开发预览 http://localhost:3000
+npm run build      # 生产构建，产物在 frontend/app/dist/
+```
+
+### 9.2 与 Docker 部署配合
+
+Nginx 容器挂载的是 `frontend/` 根目录，所以构建后把 `dist/` 里的文件复制到 `frontend/`（会覆盖占位 index.html，`smoke.html` 保留）：
+
+```powershell
+cd D:\csp\frontend\app
+npm install
+npm run build
+Copy-Item dist\* ..\ -Recurse -Force
+cd ..\..\deploy
+docker compose up -d --build   # 或直接 docker compose restart web
+```
+
+浏览器打开 `http://localhost/`。前端连真实后端时在后端 `WebConfig` 已放开 CORS；跨网访问需把前端设置里的 baseUrl 改成后端实际地址。
+
+> 说明：当前 `frontend/` 根目录还是占位 index.html（前端同学的构建在另一台机器做），把 `dist/` 复制过来并重新部署后即为正式页面。
+
+### 9.3 源码说明（写报告/答辩可参考）
+
+- `src/pages/SnippetListPage.tsx`：搜索防抖（输入停顿 300ms 才发请求，页面显示“输入 N 次 → 关键词请求 M 次”）、分页、筛选
+- `src/pages/SnippetDetailPage.tsx` + `components/CodeBlock.tsx` + `components/AiPanel.tsx`：代码高亮、AI 解读/优化/追问三页签、`utils/aiParse.ts` 容错解析模型 JSON
+- `src/pages/SnippetEditorPage.tsx` + `components/SecretScanAlert.tsx` + `utils/secretScan.ts`：输入停顿 500ms 本地正则预检 + 服务端 SecretScanner 复扫、遮码、一键替换环境变量、未确认禁止保存
+- `src/store/useAuthStore.ts`（persist 中间件，存 token/useMock/baseUrl）、`useSnippetStore.ts`（列表与目录状态，增删改 upsert）
+- `src/api/client.ts`（Axios 实例：请求拦截加 Bearer、响应拦截解包 `{code,msg,data}`、401 自动登出）、`api/snippetApi.ts`（Mock/真实切换）
+- 页面截图见 `docs/screenshots/`（报告 16.4 的图 16-2/16-3/16-4）
+
+---
+
+## 10. 待办（第 16—17 周）
+
+- [x] 朱健康：前端 SnippetVault 已实现并入库（`frontend/app/`），三张页面截图已用于报告 16.4
+- [ ] 全员：在装有 Node 的机器上 `npm install && npm run build`，把 `dist/` 复制到 `frontend/` 并重新部署（当前是占位页）
 - [x] 武轩宇：`docs/api-test.ps1` 25 项接口测试全 PASS（2026-12-23，容器环境）；性能测试与 Top-5 命中率评测待补
 - [ ] 邓钧友：核对 `init.sql` 与 ER 图；录演示视频
 - [x] 穆建灵：本机 Docker 全栈部署跑通（含 WSL2、镜像加速、两处竞态修复）
