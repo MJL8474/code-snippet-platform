@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mjl.csp.ai.SecretScanner;
 import com.mjl.csp.common.ApiException;
 import com.mjl.csp.security.AuthUser;
+import jakarta.annotation.PostConstruct;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -29,7 +30,7 @@ public class SnippetService {
 
     private static final String COLS = "s.id, s.owner_id, s.team_id, s.title, s.language, s.code, s.description, "
             + "s.env, s.dependencies, s.extra, s.visibility, s.is_verified, s.pinned, s.ref_count, s.status, "
-            + "s.created_at, s.updated_at";
+            + "s.`views`, s.created_at, s.updated_at, u.username AS owner_name";
 
     private static final String ACCESS = "(s.owner_id = ? OR s.visibility = 'public' OR "
             + "(s.team_id IS NOT NULL AND s.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = ?)))";
@@ -43,6 +44,34 @@ public class SnippetService {
         this.jdbc = jdbc;
         this.searchService = searchService;
         this.aiService = aiService;
+    }
+
+    /**
+     * 兼容老数据卷：如果 snippets 表是旧版 init.sql 建的、没有 views 列，启动时自动补上（最多重试约 30 秒等数据库就绪）。
+     * 新装环境由 init.sql 直接带 views 列，这里查一下就直接返回。
+     */
+    @PostConstruct
+    void ensureViewsColumn() {
+        for (int attempt = 1; attempt <= 20; attempt++) {
+            try {
+                Integer n = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                                + "AND TABLE_NAME = 'snippets' AND COLUMN_NAME = 'views'", Integer.class);
+                if (n != null && n == 0) {
+                    jdbc.execute("ALTER TABLE snippets ADD COLUMN `views` INT NOT NULL DEFAULT 0");
+                    System.out.println("[CSP] 已为 snippets 表补上 views 列");
+                }
+                return;
+            } catch (Exception e) {
+                try {
+                    Thread.sleep(1500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+        System.out.println("[CSP] 检查 snippets.views 列失败：数据库长时间不可用");
     }
 
     public record Req(String title, String language, String code, String description, String env,
@@ -110,7 +139,7 @@ public class SnippetService {
         pageArgs.add((page - 1) * size);
 
         List<Map<String, Object>> items = jdbc.query(
-                "SELECT " + COLS + " FROM snippets s" + where
+                "SELECT " + COLS + " FROM snippets s LEFT JOIN users u ON u.id = s.owner_id" + where
                         + " ORDER BY s.pinned DESC, s.updated_at DESC LIMIT ? OFFSET ?",
                 (rs, i) -> map(rs), pageArgs.toArray());
         for (Map<String, Object> item : items) {
@@ -121,13 +150,22 @@ public class SnippetService {
 
     public Map<String, Object> detail(long id, AuthUser u) {
         List<Map<String, Object>> rows = jdbc.query(
-                "SELECT " + COLS + " FROM snippets s WHERE s.id = ? AND " + ACCESS,
+                "SELECT " + COLS + " FROM snippets s LEFT JOIN users u ON u.id = s.owner_id WHERE s.id = ? AND " + ACCESS,
                 (rs, i) -> map(rs), id, u.id(), u.id());
         if (rows.isEmpty()) {
             throw new ApiException(404, "片段不存在或无权访问");
         }
         Map<String, Object> m = rows.get(0);
         m.put("tags", tagsOf(id));
+        return m;
+    }
+
+    /** 详情页打开一次浏览次数 +1（其他内部调用 detail() 不计数）。 */
+    public Map<String, Object> view(long id, AuthUser u) {
+        Map<String, Object> m = detail(id, u);
+        long views = m.get("views") == null ? 0 : ((Number) m.get("views")).longValue();
+        jdbc.update("UPDATE snippets SET `views` = ? WHERE id = ?", views + 1, id);
+        m.put("views", views + 1);
         return m;
     }
 
@@ -407,6 +445,8 @@ public class SnippetService {
         m.put("pinned", rs.getBoolean("pinned"));
         m.put("refCount", rs.getInt("ref_count"));
         m.put("status", rs.getString("status"));
+        m.put("views", rs.getInt("views"));
+        m.put("ownerName", rs.getString("owner_name"));
         m.put("createdAt", rs.getString("created_at"));
         m.put("updatedAt", rs.getString("updated_at"));
         return m;

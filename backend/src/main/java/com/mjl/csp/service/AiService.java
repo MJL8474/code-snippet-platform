@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class AiService {
 
-    public static final String PROMPT_VER = "v1";
+    public static final String PROMPT_VER = "v2";
 
     private static final String ANNOTATE_SYSTEM =
             "你是一个代码片段管理助手。请阅读用户给出的代码，只输出一个 JSON 对象（不要 markdown 代码块，不要多余文字），格式："
@@ -33,7 +33,8 @@ public class AiService {
                     + "标签 2-4 个，描述用途或技术点，例如：字符串处理、接口封装、SQL 优化。";
     private static final String EXPLAIN_SYSTEM =
             "你是一个代码讲解助手。请用中文分点解释用户给出的代码：1) 整体作用；2) 关键步骤；3) 输入与输出；4) 注意事项或潜在风险。"
-                    + "控制在 200 字以内，不要输出与讲解无关的内容。";
+                    + "控制在 200 字以内，不要输出与讲解无关的内容。"
+                    + "最后另起一行写“最小调用示例：”，并用 ``` 代码块给出 3-6 行最小可用调用示例（沿用原代码的编程语言）。";
     private static final String OPTIMIZE_SYSTEM =
             "你是一个代码审查助手。请用中文指出用户给出的代码在可读性、性能、安全三方面值得改进的地方，每条给出具体做法。"
                     + "控制在 200 字以内，不要编造代码里没有的上下文。";
@@ -143,7 +144,7 @@ public class AiService {
 
     private Map<String, Object> analyze(long snippetId, long userId, String type) {
         String code = loadCode(snippetId, userId);
-        String key = type + ":" + snippetId + ":" + md5(code);
+        String key = type + ":" + snippetId + ":" + PROMPT_VER + ":" + md5(code);
         Map<String, Object> cached = cacheGet(key);
         if (cached != null) {
             Map<String, Object> copy = new LinkedHashMap<>(cached);

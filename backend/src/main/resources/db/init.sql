@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS snippets (
     is_verified  TINYINT      NOT NULL DEFAULT 0,
     pinned       TINYINT      NOT NULL DEFAULT 0,
     ref_count    INT          NOT NULL DEFAULT 0,
+    views        INT          NOT NULL DEFAULT 0 COMMENT '浏览次数',
     status       VARCHAR(20)  NOT NULL DEFAULT 'pending' COMMENT 'pending 待补充AI标注 / active',
     created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

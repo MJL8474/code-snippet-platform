@@ -60,6 +60,8 @@ interface BackendSnippet {
   pinned?: boolean
   refCount?: number
   status?: string
+  views?: number
+  ownerName?: string
   createdAt?: string
   updatedAt?: string
   tags?: string[]
@@ -79,9 +81,10 @@ function normalizeDate(value?: string): string {
 function normalizeSnippet(raw: BackendSnippet): Snippet {
   const { userId, username, token } = useAuthStore.getState()
   const known = BACKEND_LANGUAGES.includes((raw.language || '') as Language)
-  const author = raw.ownerId != null
-    ? (String(raw.ownerId) === userId && token ? username : `用户${raw.ownerId}`)
-    : (username || 'admin')
+  const author = raw.ownerName
+    || (raw.ownerId != null
+      ? (String(raw.ownerId) === userId && token ? username : `用户${raw.ownerId}`)
+      : (username || 'admin'))
   return {
     id: String(raw.id),
     title: raw.title || '',
@@ -96,7 +99,7 @@ function normalizeSnippet(raw: BackendSnippet): Snippet {
     author,
     createdAt: normalizeDate(raw.createdAt),
     updatedAt: normalizeDate(raw.updatedAt),
-    views: 0,
+    views: raw.views ?? 0,
     teamId: raw.teamId != null ? String(raw.teamId) : null,
     verified: Boolean(raw.verified),
     refCount: raw.refCount ?? 0,
@@ -363,14 +366,27 @@ export const snippetApi = {
           .split(/\r?\n/)
           .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.、)）])\s*/, '').replace(/^#+\s*/, '').trim())
           .filter(Boolean)
-        const lines = toLines(explain?.result)
+        const rawExplain = explain?.result || ''
+        // 后端 explain 提示词要求末尾给「最小调用示例：」+ 代码块，这里把它拆出来填进最小调用示例
+        const marker = rawExplain.search(/最小调用示例\s*[：:]?/)
+        let mainText = rawExplain
+        let usageExample = ''
+        if (marker >= 0) {
+          mainText = rawExplain.slice(0, marker)
+          usageExample = rawExplain.slice(marker)
+            .replace(/^.*?最小调用示例\s*[：:]?\s*/, '')
+            .replace(/^```[a-zA-Z0-9]*\s*\n?/, '')
+            .replace(/\n?```\s*$/, '')
+            .trim()
+        }
+        const lines = toLines(mainText)
         if (lines.length > 0) {
           const result: AiAnalysis = {
             summary: lines[0],
             complexity: '—',
             keyPoints: lines.slice(1, 9),
             suggestions: toLines(optimize?.result).slice(0, 8),
-            usageExample: '',
+            usageExample,
             model: explain?.degraded ? 'local-fallback' : 'llm',
             latencyMs: Math.round(performance.now() - started),
             rawFormatNote: explain?.degraded

@@ -38,7 +38,8 @@ public class SnippetController {
 
     @GetMapping("/{id}")
     public Result<Map<String, Object>> detail(@PathVariable long id) {
-        return Result.ok(service.detail(id, UserContext.require()));
+        // view() 会顺便把浏览次数 +1
+        return Result.ok(service.view(id, UserContext.require()));
     }
 
     @PostMapping
