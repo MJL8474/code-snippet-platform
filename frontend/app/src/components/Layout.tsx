@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner'
 import { useSnippetStore } from '@/store/useSnippetStore'
 import { useAuthStore } from '@/store/useAuthStore'
+import { snippetApi } from '@/api/snippetApi'
 import { ArchitectureModal } from './ArchitectureModal'
 import { ApiSettingsModal } from './ApiSettingsModal'
 import { Modal } from './Modal'
@@ -34,11 +35,13 @@ export function Layout({ children }: { children: ReactNode }) {
   const [loginOpen, setLoginOpen] = useState(!token)
   const [loginDismissed, setLoginDismissed] = useState(false)
   const [loginName, setLoginName] = useState('admin')
-  const [loginPwd, setLoginPwd] = useState('123456')
+  const [loginPwd, setLoginPwd] = useState('admin123')
 
   useEffect(() => {
+    // 真实后端模式下还没登录（没有 token）时不发请求，避免先弹 401 再提示登录
+    if (!useMock && !token) return
     void refreshCatalog()
-  }, [refreshCatalog, useMock])
+  }, [refreshCatalog, useMock, token])
 
   useEffect(() => {
     setMobileOpen(false)
@@ -275,19 +278,26 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </Modal>
 
-      <Modal open={!token && !loginDismissed} onClose={() => setLoginDismissed(true)} title="登录代码片段管理平台" subtitle="演示环境默认账号 admin，输入任意密码即可进入（也可点关闭按钮先浏览页面）">
+      <Modal open={!token && !loginDismissed} onClose={() => setLoginDismissed(true)} title="登录代码片段管理平台" subtitle={useMock ? 'Mock 演示环境：默认账号 admin，输入任意密码即可进入（也可点关闭按钮先浏览页面）' : '真实后端：默认账号 admin / admin123，登录会调用 /api/auth/login 获取 JWT'}>
         <form
           className="space-y-4"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault()
             if (!loginName.trim() || !loginPwd.trim()) {
               toast.error('请输入用户名和密码')
               return
             }
-            login(loginName.trim(), `jwt-${Date.now()}`)
-            setLoginDismissed(false)
-            setLoginOpen(false)
-            toast.success('登录成功，JWT 已写入请求拦截器')
+            try {
+              const res = await snippetApi.login(loginName.trim(), loginPwd)
+              login(res.username, res.token, res.userId)
+              setLoginDismissed(false)
+              setLoginOpen(false)
+              toast.success(useMock ? '登录成功（Mock 模式）' : '登录成功，JWT 已写入请求拦截器')
+              // 真实后端：登录后整页刷新，让列表/详情等页面重新带着新 token 拉数据
+              if (!useMock) setTimeout(() => window.location.reload(), 350)
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : '登录失败，请检查用户名和密码')
+            }
           }}
         >
           <label className="block text-xs text-[#bbb]">用户名<input value={loginName} onChange={(e) => setLoginName(e.target.value)} className="mt-2 h-11 w-full rounded border border-[#333] bg-[#101010] px-3 text-sm text-white focus:border-[#5eead4] focus:outline-none" /></label>

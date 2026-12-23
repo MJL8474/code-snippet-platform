@@ -189,6 +189,8 @@ export function SnippetEditorPage() {
         title: draft.title.trim(),
         description: draft.description.trim(),
         tags: draft.tags.map((t) => t.trim()).filter(Boolean),
+        // 真实后端：代码含疑似密钥但用户已确认不是真密钥时，带 force 让后端放行（后端还会再扫一次）
+        force: !authoritative.safe && confirmed,
       }
       const saved = isEdit && id
         ? await updateSnippet(id, cleanedDraft)

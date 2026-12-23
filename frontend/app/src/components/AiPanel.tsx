@@ -137,17 +137,19 @@ export function AiPanel({ snippet }: { snippet: Snippet }) {
                     ))}
                   </ol>
                 </div>
-                <div className="border-t border-[#262626] pt-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-[#ddd]">最小调用示例</h3>
-                    <button type="button" onClick={copyUsage} className="inline-flex items-center gap-1 text-xs text-[#999] hover:text-[#5eead4]">
-                      {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? '已复制' : '复制'}
-                    </button>
+                {analysis.usageExample && (
+                  <div className="border-t border-[#262626] pt-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="text-xs font-semibold text-[#ddd]">最小调用示例</h3>
+                      <button type="button" onClick={copyUsage} className="inline-flex items-center gap-1 text-xs text-[#999] hover:text-[#5eead4]">
+                        {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? '已复制' : '复制'}
+                      </button>
+                    </div>
+                    <div className="rounded border border-[#2b2b2b] bg-[#111]">
+                      <CodeBlock code={analysis.usageExample} language={snippet.language === 'python' ? 'python' : 'javascript'} showLineNumbers={false} wrap />
+                    </div>
                   </div>
-                  <div className="rounded border border-[#2b2b2b] bg-[#111]">
-                    <CodeBlock code={analysis.usageExample} language={snippet.language === 'python' ? 'python' : 'javascript'} showLineNumbers={false} wrap />
-                  </div>
-                </div>
+                )}
               </div>
             )}
 

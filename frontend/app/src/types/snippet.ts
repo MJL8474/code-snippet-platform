@@ -11,12 +11,17 @@ export interface Snippet {
   language: Language
   tags: string[]
   favorite: boolean
-  visibility: 'private' | 'public'
+  visibility: 'private' | 'public' | 'team'
   aiSummary?: string
   author: string
   createdAt: string
   updatedAt: string
   views: number
+  /** 以下字段只在真实后端模式下由接口带回（Mock 模式没有） */
+  teamId?: string | null
+  verified?: boolean
+  refCount?: number
+  status?: string
 }
 
 export interface SnippetDraft {
@@ -25,7 +30,9 @@ export interface SnippetDraft {
   code: string
   language: Language
   tags: string[]
-  visibility: 'private' | 'public'
+  visibility: 'private' | 'public' | 'team'
+  /** 代码含疑似密钥但用户已确认非真实密钥时，保存要带 force=true 让后端放行 */
+  force?: boolean
 }
 
 export interface SnippetQuery {

@@ -2,7 +2,9 @@ import { apiClient } from './client'
 import { INITIAL_SNIPPETS } from '@/data/mockData'
 import type {
   AiAnalysis,
+  Language,
   PagedResult,
+  SecretFinding,
   SecretScanResult,
   Snippet,
   SnippetDraft,
@@ -37,6 +39,89 @@ function writeCatalog(items: Snippet[]) {
 
 function isMock() {
   return useAuthStore.getState().useMock
+}
+
+/* ======================= 真实后端适配 ======================= */
+
+/** 后端 /api/snippets 返回的原始结构（字段名是驼峰：ownerId / pinned / refCount …） */
+interface BackendSnippet {
+  id: number | string
+  ownerId?: number
+  teamId?: number | null
+  title: string
+  language?: string
+  code: string
+  description?: string
+  env?: string
+  dependencies?: string
+  extra?: string
+  visibility?: string
+  verified?: boolean
+  pinned?: boolean
+  refCount?: number
+  status?: string
+  createdAt?: string
+  updatedAt?: string
+  tags?: string[]
+}
+
+const BACKEND_LANGUAGES: Language[] = ['python', 'java', 'typescript', 'javascript', 'sql', 'bash', 'yaml']
+
+/** 后端 "2026-12-22 16:50:21" → "2026-12-22T16:50:21"（可被 JS Date 稳定解析） */
+function normalizeDate(value?: string): string {
+  if (!value) return new Date().toISOString()
+  const v = value.trim()
+  if (v.includes('T')) return v
+  return v.replace(' ', 'T')
+}
+
+/** 后端字段 → 前端 Snippet：favorite←pinned、aiSummary←description、views 后端没有先记 0 */
+function normalizeSnippet(raw: BackendSnippet): Snippet {
+  const { userId, username, token } = useAuthStore.getState()
+  const known = BACKEND_LANGUAGES.includes((raw.language || '') as Language)
+  const author = raw.ownerId != null
+    ? (String(raw.ownerId) === userId && token ? username : `用户${raw.ownerId}`)
+    : (username || 'admin')
+  return {
+    id: String(raw.id),
+    title: raw.title || '',
+    description: raw.description || '',
+    code: raw.code || '',
+    // 未知语言保持原字符串（高亮会退 plaintext），避免丢掉信息
+    language: (known ? (raw.language as Language) : raw.language || 'text') as Language,
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
+    favorite: Boolean(raw.pinned),
+    visibility: (raw.visibility as Snippet['visibility']) || 'private',
+    aiSummary: raw.description || undefined,
+    author,
+    createdAt: normalizeDate(raw.createdAt),
+    updatedAt: normalizeDate(raw.updatedAt),
+    views: 0,
+    teamId: raw.teamId != null ? String(raw.teamId) : null,
+    verified: Boolean(raw.verified),
+    refCount: raw.refCount ?? 0,
+    status: raw.status,
+  }
+}
+
+function matchesQuery(item: Snippet, query: SnippetQuery): boolean {
+  if (query.language !== 'all' && item.language !== query.language) return false
+  if (query.tag !== 'all' && !item.tags.includes(query.tag)) return false
+  if (query.favoriteOnly && !item.favorite) return false
+  return true
+}
+
+function sortSnippets(items: Snippet[], sort: SnippetQuery['sort']): Snippet[] {
+  const out = [...items]
+  if (sort === 'title') out.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
+  else if (sort === 'created') out.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  else out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  return out
+}
+
+function paginate(items: Snippet[], page: number, pageSize: number): PagedResult {
+  const start = (page - 1) * pageSize
+  return { list: items.slice(start, start + pageSize), total: items.length, page, pageSize }
 }
 
 const SYNONYM_GROUPS = [
@@ -98,13 +183,26 @@ function filterMock(query: SnippetQuery): PagedResult {
 }
 
 export const snippetApi = {
+  /** 登录：Mock 模式本地发假 token；真实后端调 POST /api/auth/login 拿真 JWT */
+  async login(username: string, password: string): Promise<{ token: string; username: string; userId: string }> {
+    if (isMock()) {
+      await sleep(180)
+      return { token: `jwt-${Date.now()}`, username, userId: '1' }
+    }
+    const res = await apiClient.post<{ token: string; user?: { id?: number; username?: string } }>('/auth/login', { username, password })
+    const data = res.data
+    return { token: data.token, username: data.user?.username || username, userId: String(data.user?.id ?? '') }
+  },
+
   async getCatalog(): Promise<Snippet[]> {
     if (isMock()) {
       await sleep(100)
       return readCatalog()
     }
-    const res = await apiClient.get<Snippet[]>('/snippets', { params: { page: 1, pageSize: 200 } })
-    return Array.isArray(res.data) ? res.data : (res.data as unknown as PagedResult).list || []
+    const res = await apiClient.get<{ items?: BackendSnippet[] } | BackendSnippet[]>('/snippets', { params: { page: 1, size: 100 } })
+    const data = res.data
+    const items = Array.isArray(data) ? data : data.items || []
+    return items.map(normalizeSnippet)
   },
 
   async list(query: SnippetQuery): Promise<PagedResult> {
@@ -112,8 +210,42 @@ export const snippetApi = {
       await sleep(170)
       return filterMock(query)
     }
-    const res = await apiClient.get<PagedResult>('/snippets', { params: query })
-    return res.data
+    const keyword = query.keyword.trim()
+    const language = query.language !== 'all' ? query.language : undefined
+    const tag = query.tag !== 'all' ? query.tag : undefined
+
+    // 有检索词：语义/混合检索走后端 /api/search 拿 id，再并行取详情补全标签与时间
+    if (keyword && query.searchMode !== 'keyword') {
+      const res = await apiClient.get<{ items?: Array<{ id: number }> }>('/search', {
+        params: { q: keyword, mode: query.searchMode, topK: 20 },
+      })
+      const ids = (res.data.items || []).map((it) => String(it.id))
+      const details = await Promise.all(ids.map((id) => snippetApi.detail(id).catch(() => null)))
+      let items = details.filter((x): x is Snippet => x !== null && matchesQuery(x, query))
+      items = sortSnippets(items, query.sort)
+      return paginate(items, query.page, query.pageSize)
+    }
+
+    // 只看收藏（后端是 pinned）或自定义排序：先取最多 100 条，前端筛选/排序/分页
+    if (query.favoriteOnly || query.sort !== 'updated') {
+      const res = await apiClient.get<{ items?: BackendSnippet[] }>('/snippets', {
+        params: { page: 1, size: 100, keyword: keyword || undefined, language, tag },
+      })
+      let items = (res.data.items || []).map(normalizeSnippet).filter((item) => matchesQuery(item, query))
+      items = sortSnippets(items, query.sort)
+      return paginate(items, query.page, query.pageSize)
+    }
+
+    const res = await apiClient.get<{ total: number; page: number; size: number; items?: BackendSnippet[] }>('/snippets', {
+      params: { page: query.page, size: query.pageSize, keyword: keyword || undefined, language, tag },
+    })
+    const data = res.data
+    return {
+      list: (data.items || []).map(normalizeSnippet),
+      total: data.total ?? 0,
+      page: data.page ?? query.page,
+      pageSize: data.size ?? query.pageSize,
+    }
   },
 
   async detail(id: string): Promise<Snippet> {
@@ -125,8 +257,8 @@ export const snippetApi = {
       writeCatalog(readCatalog().map((item) => (item.id === id ? updated : item)))
       return updated
     }
-    const res = await apiClient.get<Snippet>(`/snippets/${id}`)
-    return res.data
+    const res = await apiClient.get<BackendSnippet>(`/snippets/${id}`)
+    return normalizeSnippet(res.data)
   },
 
   async create(draft: SnippetDraft): Promise<Snippet> {
@@ -145,8 +277,16 @@ export const snippetApi = {
       writeCatalog([item, ...readCatalog()])
       return item
     }
-    const res = await apiClient.post<Snippet>('/snippets', draft)
-    return res.data
+    const res = await apiClient.post<BackendSnippet>('/snippets', {
+      title: draft.title,
+      language: draft.language,
+      code: draft.code,
+      description: draft.description,
+      visibility: draft.visibility,
+      tags: draft.tags,
+      force: draft.force === true,
+    })
+    return normalizeSnippet(res.data)
   },
 
   async update(id: string, draft: SnippetDraft): Promise<Snippet> {
@@ -159,8 +299,16 @@ export const snippetApi = {
       writeCatalog(all.map((item) => (item.id === id ? updated : item)))
       return updated
     }
-    const res = await apiClient.put<Snippet>(`/snippets/${id}`, draft)
-    return res.data
+    const res = await apiClient.put<BackendSnippet>(`/snippets/${id}`, {
+      title: draft.title,
+      language: draft.language,
+      code: draft.code,
+      description: draft.description,
+      visibility: draft.visibility,
+      tags: draft.tags,
+      force: draft.force === true,
+    })
+    return normalizeSnippet(res.data)
   },
 
   async remove(id: string): Promise<void> {
@@ -182,8 +330,9 @@ export const snippetApi = {
       writeCatalog(all.map((item) => (item.id === id ? updated : item)))
       return updated
     }
-    const res = await apiClient.post<Snippet>(`/snippets/${id}/favorite`)
-    return res.data
+    // 后端没有 favorite 字段，用「置顶/收藏」同一套能力：POST /api/snippets/{id}/pin（幂等切换）
+    const res = await apiClient.post<BackendSnippet>(`/snippets/${id}/pin`)
+    return normalizeSnippet(res.data)
   },
 
   async explain(snippet: Snippet, force = false): Promise<AiAnalysis> {
@@ -202,17 +351,35 @@ export const snippetApi = {
     const started = performance.now()
     if (!isMock()) {
       try {
-        const res = await apiClient.post<unknown>('/ai/explain', { id: snippet.id, code: snippet.code, language: snippet.language })
-        const raw = typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
-        const parsed = parseAiJson<Omit<AiAnalysis, 'model'>>(raw)
-        const result: AiAnalysis = {
-          ...parsed,
-          model: 'llm',
-          latencyMs: Math.round(performance.now() - started),
-          rawFormatNote: '接口返回已通过容错解析器处理',
+        // 后端 /ai/explain 与 /ai/optimize 都接收 { snippetId }，返回纯文本 result
+        type AiText = { result?: string; degraded?: boolean; model?: string; tokens?: number }
+        const [explainRes, optimizeRes] = await Promise.allSettled([
+          apiClient.post<AiText>('/ai/explain', { snippetId: Number(snippet.id) }),
+          apiClient.post<AiText>('/ai/optimize', { snippetId: Number(snippet.id) }),
+        ])
+        const explain = explainRes.status === 'fulfilled' ? explainRes.value.data : null
+        const optimize = optimizeRes.status === 'fulfilled' ? optimizeRes.value.data : null
+        const toLines = (text?: string) => (text || '')
+          .split(/\r?\n/)
+          .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.、)）])\s*/, '').replace(/^#+\s*/, '').trim())
+          .filter(Boolean)
+        const lines = toLines(explain?.result)
+        if (lines.length > 0) {
+          const result: AiAnalysis = {
+            summary: lines[0],
+            complexity: '—',
+            keyPoints: lines.slice(1, 9),
+            suggestions: toLines(optimize?.result).slice(0, 8),
+            usageExample: '',
+            model: explain?.degraded ? 'local-fallback' : 'llm',
+            latencyMs: Math.round(performance.now() - started),
+            rawFormatNote: explain?.degraded
+              ? '后端提示 AI 服务未配置，已返回降级文本'
+              : `后端文心一言返回（${explain?.model || 'llm'}，tokens=${explain?.tokens ?? '-'}）`,
+          }
+          localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: result }))
+          return result
         }
-        localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: result }))
-        return result
       } catch {
         // 大模型服务不可用时走本地降级解释，与报告 16.5 三层容错策略一致
       }
@@ -276,9 +443,15 @@ export const snippetApi = {
         source: 'server',
       }
     }
+    // 后端有独立预检接口 POST /api/security/scan（SecretScanner）；失败时退回本地正则，入库时后端还会再扫一次
     try {
-      const res = await apiClient.post<SecretScanResult>('/security/scan', { code })
-      return { ...res.data, durationMs: Math.round(performance.now() - started) }
+      const res = await apiClient.post<{ safe: boolean; findings?: SecretFinding[] }>('/security/scan', { code })
+      return {
+        safe: res.data.safe,
+        findings: res.data.findings || [],
+        durationMs: Math.round(performance.now() - started),
+        source: 'server',
+      }
     } catch {
       const findings = scanSecretsLocal(code)
       return {

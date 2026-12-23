@@ -123,7 +123,7 @@ export function SnippetDetailPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-[#f5f5f5] sm:text-3xl">{snippet.title}</h1>
             <span className="rounded border border-[#353535] bg-[#1a1a1a] px-2 py-1 font-mono text-xs text-[#5eead4]">{snippet.language}</span>
-            <span className="inline-flex items-center gap-1 text-xs text-[#888]">{snippet.visibility === 'public' ? <Globe2 size={13} /> : <Lock size={13} />}{snippet.visibility === 'public' ? '公开' : '私有'}</span>
+            <span className="inline-flex items-center gap-1 text-xs text-[#888]">{snippet.visibility === 'public' ? <Globe2 size={13} /> : <Lock size={13} />}{snippet.visibility === 'public' ? '公开' : snippet.visibility === 'team' ? '团队' : '私有'}</span>
           </div>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-[#b5b5b5]">{snippet.description}</p>
         </div>
