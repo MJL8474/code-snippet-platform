@@ -342,6 +342,7 @@ docker compose up -d --build   # 或直接 docker compose restart web
 
 > 说明：2026-12-23 已在本机构建并上线（commit `f70e93c`）：`frontend/` 根目录现在是 SnippetVault 的 dist 产物（index.html、assets/、icon、manifest、sw.js），Nginx 直接托管；`smoke.html` 仍在。
 > **真实后端适配已完成**（commit `9f2b1a6`）：登录走 `/api/auth/login` 拿真 JWT；列表用后端 `size`/`items` 参数与字段；语义/混合检索走 `/api/search`（再并行取详情补全标签）；收藏用 `/pin`（后端即置顶）；密钥预检走新增的 `POST /api/security/scan`（后端 SecretScanner，失败退回本地）；AI 解读调 `/api/ai/explain` + `/api/ai/optimize`。默认仍是 **Mock 模式**，在账号菜单或左下角「Mock API 已连接」可切到「Spring Boot 接口模式」，登录用 admin / admin123。
+> 另补齐三处：`snippets.views`（老库启动自动 ALTER 补列，详情打开 +1）、列表/详情 JOIN users 返回作者名 `ownerName`、AI explain 提示词 v2 末尾附“最小调用示例”代码块（缓存键带 PROMPT_VER）。
 
 ### 9.3 源码说明（写报告/答辩可参考）
 
