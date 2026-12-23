@@ -57,6 +57,13 @@ public class AuthFilter extends OncePerRequestFilter {
             }
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json;charset=UTF-8");
+            // 401 是过滤器直接写的，不经过 Spring MVC 的 CORS 处理；补上 CORS 头，
+            // 浏览器才能把 401 正常交给前端（否则会显示成 Network Error，前端也就不会自动登出/弹登录框）。
+            String origin = request.getHeader("Origin");
+            if (origin != null && !origin.isBlank()) {
+                response.setHeader("Access-Control-Allow-Origin", origin);
+                response.setHeader("Vary", "Origin");
+            }
             response.getWriter().write("{\"code\":401,\"msg\":\"未登录或登录已过期\"}");
         } finally {
             UserContext.clear();

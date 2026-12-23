@@ -51,7 +51,14 @@ export function ApiSettingsModal({ open, onClose }: Props) {
           </button>
           <button
             type="button"
-            onClick={() => { setSettings({ useMock: false, baseUrl: urlDraft }); setTestResult(null) }}
+            onClick={() => {
+              setSettings({ useMock: false, baseUrl: urlDraft })
+              // 真实后端必须用 /api/auth/login 拿到的真 JWT：清掉 Mock 模式的假 token，自动弹出登录框
+              useAuthStore.getState().logout()
+              setTestResult(null)
+              toast.info('已切到 Spring Boot 接口模式，请用 admin / admin123 重新登录')
+              onClose()
+            }}
             className={`min-h-11 rounded border px-4 py-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5eead4] ${!useMock ? 'border-[#5eead4] bg-[#5eead4]/10 text-[#5eead4]' : 'border-[#2e2e2e] text-[#bbb] hover:border-[#444]'}`}
           >
             <span className="block font-semibold">Spring Boot 后端</span>
