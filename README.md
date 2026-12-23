@@ -273,7 +273,15 @@ compose 里 mysql 服务**不向宿主机暴露 3306**（只走 compose 内部�
 原因：`AiService.annotateAsync` 只在 `source=llm` 时回填，而缓存命中时 `source=cache`。
 修复：改成 `!"rule".equals(source)` 即视为有效 AI 结果（提交 `608ac25`）。
 
-### 8.6 当前部署验证（实测）
+### 8.6 切到真实后端报 Network Error（已修复）
+
+现象：前端在 Mock 模式下切到「Spring Boot 后端」，列表显示“接口请求失败：Network Error”，也不弹登录框。
+原因有两层：① 切模式时还拿着 Mock 的假 token（`demo-local-jwt-token`），后端返回 401；② 401 是 AuthFilter 直接写的，
+不经过 Spring MVC 的 CORS 处理，响应没有 `Access-Control-Allow-Origin`，浏览器把它当作网络错误，前端拿不到 401 就不会自动登出。
+修复：切到 Spring Boot 模式时清掉假 token 并自动弹登录框（登录后整页刷新带新 token 拉数据）；后端 401 响应补上 CORS 头。
+验证：CDP 模拟“假 token + 真实后端”，会自动弹出登录框，admin/admin123 登录后列出 27 条库内片段。
+
+### 8.7 当前部署验证（实测）
 
 ```text
 csp-mysql    Up (healthy)
@@ -290,7 +298,7 @@ GET /api/ai/status                  → enabled=true, mode=v2, model=ernie-5.5-f
 接口冒烟测试脚本 `docs/api-test.ps1`（25 项断言，覆盖登录/401、增删改、密钥拦截、版本、回滚、三种检索、
 AI 标注/解释/优化、缓存、评论、验证、复用、置顶、权限隔离、团队共享、导出、标签、异步标注）**全部 PASS**。
 
-### 8.7 常用命令
+### 8.8 常用命令
 
 ```powershell
 cd D:\csp\deploy
